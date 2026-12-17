@@ -1,6 +1,6 @@
 # 🌙 MY MOON WORLD
 
-**A little universe, just for you.**
+**A little universe..!!**
 
 Explore the beauty of the Moon through an immersive interactive experience featuring realistic lunar textures, Moon phases, zoom and sparkling stars.
 
