@@ -28,3 +28,6 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Moon rendering
+- The Moon is drawn on a 2D canvas in `src/components/MoonExplorer.tsx` from pre-baked near-side discs (NASA LRO colour map + elevation relief) stored as CDN assets in `src/assets/*.asset.json`; phases are a computed shadow mask over those images, not separate pictures. Why: one real texture stays sharp at high zoom and phases can animate smoothly.
