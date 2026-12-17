@@ -1,48 +1,24 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { RotateCcw } from "lucide-react";
 
-import fullSmall from "@/assets/moon-full-2048.webp.asset.json";
-import fullLarge from "@/assets/moon-full-4096.webp.asset.json";
-import reliefSmall from "@/assets/moon-relief-2048.webp.asset.json";
-import reliefLarge from "@/assets/moon-relief-4096.webp.asset.json";
+import colorSmall from "@/assets/moon-globe-color-4096.webp.asset.json";
+import colorLarge from "@/assets/moon-globe-color-8192.webp.asset.json";
+import normalMap from "@/assets/moon-globe-normal-4096.webp.asset.json";
 import { Starfield } from "@/components/Starfield";
 
-type Phase = "full" | "crescent";
-
 const MIN_ZOOM = 0.6;
-const MAX_ZOOM = 16;
-const CRESCENT_ANGLE = 2.58; // sun–moon–viewer angle in radians; a thin sliver is lit
-const LIGHT_TILT = 0.3; // sunlight arrives from the upper right
-const PHASE_MS = 1700;
-const MASK_SIZE = 320;
+const MAX_ZOOM = 12;
+const SMOOTH_MS = 70;
+const IDLE_SPIN = 0.035; // radians per second, until the first touch
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-const smoothstep = (a: number, b: number, v: number) => {
-  const t = clamp((v - a) / (b - a), 0, 1);
-  return t * t * (3 - 2 * t);
-};
-const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
-function loadImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.decoding = "async";
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error(`Could not load ${src}`));
-    img.src = src;
-  });
-}
-
-type Engine = {
-  setPhase: (phase: Phase) => void;
-  reset: () => void;
-};
+type Engine = { reset: () => void };
 
 export function MoonExplorer() {
-  const stageRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const stageRef = useRef<HTMLElement>(null);
+  const mountRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<Engine | null>(null);
-  const [phase, setPhase] = useState<Phase>("full");
   const [zoom, setZoom] = useState(1);
   const [moved, setMoved] = useState(false);
   const [ready, setReady] = useState(false);
@@ -50,364 +26,361 @@ export function MoonExplorer() {
 
   useEffect(() => {
     const stage = stageRef.current;
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext("2d");
-    if (!stage || !canvas || !ctx) return;
+    const mount = mountRef.current;
+    if (!stage || !mount) return;
 
-    const mask = document.createElement("canvas");
-    mask.width = MASK_SIZE;
-    mask.height = MASK_SIZE;
-    const maskCtx = mask.getContext("2d");
-    const maskData = maskCtx?.createImageData(MASK_SIZE, MASK_SIZE);
-
-    const s = {
-      w: 0,
-      h: 0,
-      dpr: 1,
-      baseR: 100,
-      scale: 1,
-      tx: 0,
-      ty: 0,
-      tScale: 1,
-      tTx: 0,
-      tTy: 0,
-      angle: 0,
-      fromAngle: 0,
-      toAngle: 0,
-      phaseStart: 0,
-      dirty: true,
-      last: 0,
-      shownZoom: 1,
-      shownMoved: false,
-      full: null as HTMLImageElement | null,
-      relief: null as HTMLImageElement | null,
-    };
-
-    const updateMask = () => {
-      if (!maskCtx || !maskData) return;
-      const a = s.angle;
-      const lx = Math.sin(a) * Math.cos(LIGHT_TILT);
-      const ly = -Math.sin(a) * Math.sin(LIGHT_TILT);
-      const lz = Math.cos(a);
-      const shadowAmount = smoothstep(0, 0.6, a);
-      const earthshine = 0.085 * smoothstep(0.7, 2, a);
-      const d = maskData.data;
-      let p = 0;
-      for (let j = 0; j < MASK_SIZE; j++) {
-        const y = ((j + 0.5) / MASK_SIZE) * 2 - 1;
-        for (let i = 0; i < MASK_SIZE; i++) {
-          let x = ((i + 0.5) / MASK_SIZE) * 2 - 1;
-          let yy = y;
-          const r2 = x * x + yy * yy;
-          let z = 0;
-          if (r2 > 1) {
-            const inv = 1 / Math.sqrt(r2);
-            x *= inv;
-            yy *= inv;
-          } else {
-            z = Math.sqrt(1 - r2);
-          }
-          const dot = x * lx + yy * ly + z * lz;
-          const lit = 1 - shadowAmount * (1 - smoothstep(-0.03, 0.2, dot));
-          const light = lit + earthshine * (1 - lit);
-          d[p] = 3;
-          d[p + 1] = 6;
-          d[p + 2] = 15;
-          d[p + 3] = Math.round((1 - light) * 255);
-          p += 4;
-        }
-      }
-      maskCtx.putImageData(maskData, 0, 0);
-    };
-
-    const resize = () => {
-      const rect = stage.getBoundingClientRect();
-      s.w = rect.width;
-      s.h = rect.height;
-      s.dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.round(s.w * s.dpr);
-      canvas.height = Math.round(s.h * s.dpr);
-      s.baseR = Math.min(s.w * 0.4, s.h * 0.3, 380);
-      s.dirty = true;
-    };
-
-    const clampPan = () => {
-      const limit = s.baseR * s.tScale * 0.95 + Math.min(s.w, s.h) * 0.15;
-      s.tTx = clamp(s.tTx, -limit, limit);
-      s.tTy = clamp(s.tTy, -limit, limit);
-    };
-
-    // px, py are measured from the centre of the stage
-    const zoomAt = (px: number, py: number, nextScale: number, immediate = false) => {
-      const next = clamp(nextScale, MIN_ZOOM, MAX_ZOOM);
-      const k = next / s.tScale;
-      s.tTx = px - (px - s.tTx) * k;
-      s.tTy = py - (py - s.tTy) * k;
-      s.tScale = next;
-      clampPan();
-      if (immediate) {
-        s.scale = s.tScale;
-        s.tx = s.tTx;
-        s.ty = s.tTy;
-      }
-      s.dirty = true;
-    };
-
-    const panBy = (dx: number, dy: number) => {
-      s.tTx += dx;
-      s.tTy += dy;
-      clampPan();
-      s.tx = s.tTx;
-      s.ty = s.tTy;
-      s.scale = s.tScale;
-      s.dirty = true;
-    };
-
-    const draw = () => {
-      const { w, h, dpr } = s;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, w, h);
-      const cx = w / 2 + s.tx;
-      const cy = h / 2 + s.ty;
-      const R = s.baseR * s.scale;
-      const lit = (1 + Math.cos(s.angle)) / 2;
-
-      // Moonlight halo, leaning toward the sunlit side
-      const off = R * 0.3 * (1 - lit);
-      const gx = cx + Math.cos(LIGHT_TILT) * off;
-      const gy = cy - Math.sin(LIGHT_TILT) * off;
-      const halo = ctx.createRadialGradient(gx, gy, R * 0.85, gx, gy, R * 1.9);
-      const strength = 0.05 + 0.2 * lit;
-      halo.addColorStop(0, `rgba(205,218,255,${strength})`);
-      halo.addColorStop(0.35, `rgba(150,175,255,${strength * 0.35})`);
-      halo.addColorStop(1, "rgba(120,150,255,0)");
-      ctx.fillStyle = halo;
-      ctx.fillRect(0, 0, w, h);
-
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(cx, cy, R, 0, Math.PI * 2);
-      ctx.clip();
-      ctx.fillStyle = "#07080d";
-      ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = "high";
-      const T = R * 1.003; // hide the soft edge of the photo
-      if (s.full) ctx.drawImage(s.full, cx - T, cy - T, T * 2, T * 2);
-      const reliefMix = smoothstep(0.4, 1.9, s.angle);
-      if (s.relief && reliefMix > 0.005) {
-        ctx.globalAlpha = reliefMix;
-        ctx.drawImage(s.relief, cx - T, cy - T, T * 2, T * 2);
-        ctx.globalAlpha = 1;
-      }
-      // Gentle darkening toward the limb gives the disc its roundness
-      const limb = ctx.createRadialGradient(cx, cy, R * 0.5, cx, cy, R);
-      limb.addColorStop(0, "rgba(0,0,0,0)");
-      limb.addColorStop(0.8, "rgba(0,0,0,0.1)");
-      limb.addColorStop(1, "rgba(0,0,0,0.42)");
-      ctx.fillStyle = limb;
-      ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
-      if (s.angle > 0.001) ctx.drawImage(mask, cx - T, cy - T, T * 2, T * 2);
-      ctx.restore();
-    };
-
-    let raf = 0;
-    const frame = (now: number) => {
-      raf = requestAnimationFrame(frame);
-      const dt = Math.min(64, now - (s.last || now));
-      s.last = now;
-
-      if (s.angle !== s.toAngle) {
-        const t = clamp((now - s.phaseStart) / PHASE_MS, 0, 1);
-        s.angle = t >= 1 ? s.toAngle : s.fromAngle + (s.toAngle - s.fromAngle) * easeInOut(t);
-        updateMask();
-        s.dirty = true;
-      }
-
-      const ds = s.tScale - s.scale;
-      const dx = s.tTx - s.tx;
-      const dy = s.tTy - s.ty;
-      if (Math.abs(ds) > s.scale * 0.0005 || Math.abs(dx) > 0.05 || Math.abs(dy) > 0.05) {
-        const f = 1 - Math.exp(-dt / 80);
-        s.scale += ds * f;
-        s.tx += dx * f;
-        s.ty += dy * f;
-        s.dirty = true;
-      } else if (ds !== 0 || dx !== 0 || dy !== 0) {
-        s.scale = s.tScale;
-        s.tx = s.tTx;
-        s.ty = s.tTy;
-        s.dirty = true;
-      }
-
-      if (!s.dirty) return;
-      s.dirty = false;
-      draw();
-
-      const shown = Math.round(s.scale * 10) / 10;
-      if (shown !== s.shownZoom) {
-        s.shownZoom = shown;
-        setZoom(shown);
-      }
-      const isMoved =
-        Math.abs(s.tScale - 1) > 0.01 || Math.abs(s.tTx) > 1 || Math.abs(s.tTy) > 1;
-      if (isMoved !== s.shownMoved) {
-        s.shownMoved = isMoved;
-        setMoved(isMoved);
-      }
-    };
-
-    // --- Input ---------------------------------------------------------
-    const local = (clientX: number, clientY: number) => {
-      const rect = stage.getBoundingClientRect();
-      return {
-        x: clientX - rect.left - rect.width / 2,
-        y: clientY - rect.top - rect.height / 2,
-      };
-    };
-
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1);
-      const intensity = e.ctrlKey ? 0.01 : 0.0016;
-      const p = local(e.clientX, e.clientY);
-      zoomAt(p.x, p.y, s.tScale * Math.exp(-dy * intensity));
-      setTouched(true);
-    };
-
-    const pointers = new Map<number, { x: number; y: number }>();
-    let pinchDist = 0;
-    let pinchMid = { x: 0, y: 0 };
-
-    const pinchState = () => {
-      const pts = [...pointers.values()];
-      const a = pts[0];
-      const b = pts[1];
-      if (!a || !b) return null;
-      return {
-        dist: Math.hypot(a.x - b.x, a.y - b.y),
-        mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
-      };
-    };
-
-    const onPointerDown = (e: PointerEvent) => {
-      canvas.setPointerCapture(e.pointerId);
-      pointers.set(e.pointerId, local(e.clientX, e.clientY));
-      const pinch = pinchState();
-      if (pinch) {
-        pinchDist = pinch.dist;
-        pinchMid = pinch.mid;
-      }
-      setTouched(true);
-    };
-
-    const onPointerMove = (e: PointerEvent) => {
-      const prev = pointers.get(e.pointerId);
-      if (!prev) return;
-      const cur = local(e.clientX, e.clientY);
-      pointers.set(e.pointerId, cur);
-      if (pointers.size === 1) {
-        panBy(cur.x - prev.x, cur.y - prev.y);
-        return;
-      }
-      const pinch = pinchState();
-      if (!pinch || pinchDist <= 0) return;
-      zoomAt(pinch.mid.x, pinch.mid.y, s.tScale * (pinch.dist / pinchDist), true);
-      panBy(pinch.mid.x - pinchMid.x, pinch.mid.y - pinchMid.y);
-      pinchDist = pinch.dist;
-      pinchMid = pinch.mid;
-    };
-
-    const onPointerUp = (e: PointerEvent) => {
-      pointers.delete(e.pointerId);
-      const pinch = pinchState();
-      if (pinch) {
-        pinchDist = pinch.dist;
-        pinchMid = pinch.mid;
-      }
-    };
-
-    const onDoubleClick = (e: MouseEvent) => {
-      const p = local(e.clientX, e.clientY);
-      zoomAt(p.x, p.y, s.tScale * 2);
-    };
-
-    stage.addEventListener("wheel", onWheel, { passive: false });
-    canvas.addEventListener("pointerdown", onPointerDown);
-    canvas.addEventListener("pointermove", onPointerMove);
-    canvas.addEventListener("pointerup", onPointerUp);
-    canvas.addEventListener("pointercancel", onPointerUp);
-    canvas.addEventListener("dblclick", onDoubleClick);
-    const observer = new ResizeObserver(resize);
-    observer.observe(stage);
-
-    resize();
-    updateMask();
-    raf = requestAnimationFrame(frame);
-
-    engineRef.current = {
-      setPhase: (next) => {
-        s.fromAngle = s.angle;
-        s.toAngle = next === "crescent" ? CRESCENT_ANGLE : 0;
-        s.phaseStart = performance.now();
-      },
-      reset: () => {
-        s.tScale = 1;
-        s.tTx = 0;
-        s.tTy = 0;
-        s.dirty = true;
-      },
-    };
-
-    // Quick first view, then sharper images for close-up observing
     let cancelled = false;
-    const lowMemory =
-      "deviceMemory" in navigator &&
-      typeof navigator.deviceMemory === "number" &&
-      navigator.deviceMemory < 4;
+    let dispose = () => {};
+
     (async () => {
+      const THREE = await import("three");
+      if (cancelled) return;
+
+      let renderer: import("three").WebGLRenderer;
       try {
-        const [full, relief] = await Promise.all([
-          loadImage(fullSmall.url),
-          loadImage(reliefSmall.url),
-        ]);
-        if (cancelled) return;
-        s.full = full;
-        s.relief = relief;
-        s.dirty = true;
-        setReady(true);
-        if (lowMemory) return;
-        const [fullHd, reliefHd] = await Promise.all([
-          loadImage(fullLarge.url),
-          loadImage(reliefLarge.url),
-        ]);
-        if (cancelled) return;
-        s.full = fullHd;
-        s.relief = reliefHd;
-        s.dirty = true;
+        renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
       } catch (error) {
         console.error(error);
+        return;
       }
+      renderer.setClearColor(0x000000, 0);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      const canvas = renderer.domElement;
+      canvas.className = "absolute inset-0 h-full w-full";
+      mount.appendChild(canvas);
+
+      const scene = new THREE.Scene();
+      const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 6000);
+      camera.position.set(0, 0, 3000);
+
+      // Sunlight comes from just beside the telescope: the whole face is lit,
+      // with enough slant to show the curve of the globe and the crater walls.
+      const sun = new THREE.DirectionalLight(0xfff6e8, 3.3);
+      sun.position.set(0.42, 0.34, 1);
+      scene.add(sun);
+      scene.add(new THREE.AmbientLight(0xbfd0ff, 0.42));
+
+      const body = new THREE.Group();
+      scene.add(body);
+
+      const material = new THREE.MeshStandardMaterial({
+        color: 0x202024,
+        roughness: 1,
+        metalness: 0,
+      });
+      const geometry = new THREE.SphereGeometry(1, 256, 128);
+      const moon = new THREE.Mesh(geometry, material);
+      body.add(moon);
+
+      // Soft moonlight around the globe
+      const haloCanvas = document.createElement("canvas");
+      haloCanvas.width = 512;
+      haloCanvas.height = 512;
+      const hctx = haloCanvas.getContext("2d");
+      if (hctx) {
+        const g = hctx.createRadialGradient(256, 256, 256 * 0.44, 256, 256, 256);
+        g.addColorStop(0, "rgba(205,218,255,0.3)");
+        g.addColorStop(0.3, "rgba(150,175,255,0.1)");
+        g.addColorStop(1, "rgba(120,150,255,0)");
+        hctx.fillStyle = g;
+        hctx.fillRect(0, 0, 512, 512);
+      }
+      const haloTexture = new THREE.CanvasTexture(haloCanvas);
+      haloTexture.colorSpace = THREE.SRGBColorSpace;
+      const haloMaterial = new THREE.MeshBasicMaterial({
+        map: haloTexture,
+        transparent: true,
+        depthWrite: false,
+      });
+      const haloGeometry = new THREE.PlaneGeometry(4.2, 4.2);
+      const halo = new THREE.Mesh(haloGeometry, haloMaterial);
+      halo.position.z = -1.5;
+      body.add(halo);
+
+      // The near side (longitude 0) faces the viewer
+      const home = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2);
+      const AXIS_X = new THREE.Vector3(1, 0, 0);
+      const AXIS_Y = new THREE.Vector3(0, 1, 0);
+      const step = new THREE.Quaternion();
+
+      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const s = {
+        w: 0,
+        h: 0,
+        baseR: 100,
+        zoom: 1,
+        tZoom: 1,
+        q: home.clone(),
+        tq: home.clone(),
+        spinning: !reduceMotion,
+        dirty: true,
+        last: 0,
+        shownZoom: 1,
+        shownMoved: false,
+        drawn: false,
+        hasTexture: false,
+      };
+
+      const resize = () => {
+        const rect = stage.getBoundingClientRect();
+        s.w = rect.width;
+        s.h = rect.height;
+        const coarse = window.matchMedia("(pointer: coarse)").matches;
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2));
+        renderer.setSize(s.w, s.h, false);
+        camera.left = -s.w / 2;
+        camera.right = s.w / 2;
+        camera.top = s.h / 2;
+        camera.bottom = -s.h / 2;
+        s.baseR = Math.min(s.w * 0.4, s.h * 0.3, 380);
+        body.scale.setScalar(s.baseR);
+        s.dirty = true;
+      };
+
+      // dx, dy in screen pixels: the surface follows the pointer
+      const rotateBy = (dx: number, dy: number) => {
+        const r = s.baseR * s.tZoom;
+        step.setFromAxisAngle(AXIS_Y, dx / r);
+        s.tq.premultiply(step);
+        step.setFromAxisAngle(AXIS_X, dy / r);
+        s.tq.premultiply(step);
+        s.tq.normalize();
+        s.dirty = true;
+      };
+
+      // px, py are measured from the centre of the stage
+      const zoomAt = (px: number, py: number, nextZoom: number) => {
+        const next = clamp(nextZoom, MIN_ZOOM, MAX_ZOOM);
+        const k = next / s.tZoom;
+        if (k === 1) return;
+        const onGlobe = Math.hypot(px, py) < s.baseR * s.tZoom * 0.9;
+        s.tZoom = next;
+        // Turn the globe a little so the spot under the pointer stays put
+        if (onGlobe) rotateBy(-px * (k - 1), -py * (k - 1));
+        s.dirty = true;
+      };
+
+      const interact = () => {
+        s.spinning = false;
+        setTouched(true);
+      };
+
+      let raf = 0;
+      const frame = (now: number) => {
+        raf = requestAnimationFrame(frame);
+        const dt = Math.min(64, now - (s.last || now));
+        s.last = now;
+
+        if (s.spinning) {
+          step.setFromAxisAngle(AXIS_Y, (IDLE_SPIN * dt) / 1000);
+          s.tq.premultiply(step);
+          s.dirty = true;
+        }
+
+        const f = 1 - Math.exp(-dt / SMOOTH_MS);
+        const dz = s.tZoom - s.zoom;
+        const turn = s.q.angleTo(s.tq);
+        if (Math.abs(dz) > s.zoom * 0.0005 || turn > 0.00002) {
+          s.zoom += dz * f;
+          s.q.slerp(s.tq, f);
+          s.dirty = true;
+        } else if (dz !== 0 || turn !== 0) {
+          s.zoom = s.tZoom;
+          s.q.copy(s.tq);
+          s.dirty = true;
+        }
+
+        if (!s.dirty) return;
+        s.dirty = false;
+        moon.quaternion.copy(s.q);
+        camera.zoom = s.zoom;
+        camera.updateProjectionMatrix();
+        renderer.render(scene, camera);
+
+        if (s.hasTexture && !s.drawn) {
+          s.drawn = true;
+          mount.setAttribute("data-scene-ready", "true");
+          setReady(true);
+        }
+        const shown = Math.round(s.zoom * 10) / 10;
+        if (shown !== s.shownZoom) {
+          s.shownZoom = shown;
+          setZoom(shown);
+        }
+        const isMoved = Math.abs(s.tZoom - 1) > 0.01 || s.tq.angleTo(home) > 0.01;
+        if (isMoved !== s.shownMoved) {
+          s.shownMoved = isMoved;
+          setMoved(isMoved);
+        }
+      };
+
+      // --- Input -------------------------------------------------------
+      const local = (clientX: number, clientY: number) => {
+        const rect = stage.getBoundingClientRect();
+        return {
+          x: clientX - rect.left - rect.width / 2,
+          y: clientY - rect.top - rect.height / 2,
+        };
+      };
+
+      const onWheel = (e: WheelEvent) => {
+        e.preventDefault();
+        const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1);
+        const intensity = e.ctrlKey ? 0.01 : 0.0016;
+        const p = local(e.clientX, e.clientY);
+        interact();
+        zoomAt(p.x, p.y, s.tZoom * Math.exp(-dy * intensity));
+      };
+
+      const pointers = new Map<number, { x: number; y: number }>();
+      let pinchDist = 0;
+      let pinchMid = { x: 0, y: 0 };
+
+      const pinchState = () => {
+        const pts = [...pointers.values()];
+        const a = pts[0];
+        const b = pts[1];
+        if (!a || !b) return null;
+        return {
+          dist: Math.hypot(a.x - b.x, a.y - b.y),
+          mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+        };
+      };
+
+      const onPointerDown = (e: PointerEvent) => {
+        mount.setPointerCapture(e.pointerId);
+        pointers.set(e.pointerId, local(e.clientX, e.clientY));
+        const pinch = pinchState();
+        if (pinch) {
+          pinchDist = pinch.dist;
+          pinchMid = pinch.mid;
+        }
+        interact();
+      };
+
+      const onPointerMove = (e: PointerEvent) => {
+        const prev = pointers.get(e.pointerId);
+        if (!prev) return;
+        const cur = local(e.clientX, e.clientY);
+        pointers.set(e.pointerId, cur);
+        if (pointers.size === 1) {
+          rotateBy(cur.x - prev.x, cur.y - prev.y);
+          return;
+        }
+        const pinch = pinchState();
+        if (!pinch || pinchDist <= 0) return;
+        zoomAt(pinch.mid.x, pinch.mid.y, s.tZoom * (pinch.dist / pinchDist));
+        rotateBy(pinch.mid.x - pinchMid.x, pinch.mid.y - pinchMid.y);
+        pinchDist = pinch.dist;
+        pinchMid = pinch.mid;
+      };
+
+      const onPointerUp = (e: PointerEvent) => {
+        pointers.delete(e.pointerId);
+        const pinch = pinchState();
+        if (pinch) {
+          pinchDist = pinch.dist;
+          pinchMid = pinch.mid;
+        }
+      };
+
+      const onDoubleClick = (e: MouseEvent) => {
+        const p = local(e.clientX, e.clientY);
+        interact();
+        zoomAt(p.x, p.y, s.tZoom * 2);
+      };
+
+      stage.addEventListener("wheel", onWheel, { passive: false });
+      mount.addEventListener("pointerdown", onPointerDown);
+      mount.addEventListener("pointermove", onPointerMove);
+      mount.addEventListener("pointerup", onPointerUp);
+      mount.addEventListener("pointercancel", onPointerUp);
+      mount.addEventListener("dblclick", onDoubleClick);
+      const observer = new ResizeObserver(resize);
+      observer.observe(stage);
+
+      resize();
+      raf = requestAnimationFrame(frame);
+
+      engineRef.current = {
+        reset: () => {
+          s.spinning = false;
+          s.tZoom = 1;
+          s.tq.copy(home);
+          s.dirty = true;
+        },
+      };
+
+      // --- Surface maps: quick first view, then a sharper one ------------
+      const loader = new THREE.TextureLoader();
+      const textures: import("three").Texture[] = [haloTexture];
+      const prepare = (texture: import("three").Texture, isColor: boolean) => {
+        if (isColor) texture.colorSpace = THREE.SRGBColorSpace;
+        texture.wrapS = THREE.RepeatWrapping;
+        texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+        textures.push(texture);
+        return texture;
+      };
+      const sharpCapable =
+        renderer.capabilities.maxTextureSize >= 8192 &&
+        window.matchMedia("(pointer: fine)").matches &&
+        !(
+          "deviceMemory" in navigator &&
+          typeof navigator.deviceMemory === "number" &&
+          navigator.deviceMemory < 4
+        );
+      (async () => {
+        try {
+          const [color, normal] = await Promise.all([
+            loader.loadAsync(colorSmall.url),
+            loader.loadAsync(normalMap.url),
+          ]);
+          if (cancelled) return;
+          material.map = prepare(color, true);
+          material.normalMap = prepare(normal, false);
+          material.normalScale.set(1.15, 1.15);
+          material.color.set(0xffffff);
+          material.needsUpdate = true;
+          s.hasTexture = true;
+          s.dirty = true;
+          if (!sharpCapable) return;
+          const sharp = await loader.loadAsync(colorLarge.url);
+          if (cancelled) return;
+          material.map = prepare(sharp, true);
+          color.dispose();
+          s.dirty = true;
+        } catch (error) {
+          console.error(error);
+        }
+      })();
+
+      dispose = () => {
+        cancelAnimationFrame(raf);
+        observer.disconnect();
+        stage.removeEventListener("wheel", onWheel);
+        mount.removeEventListener("pointerdown", onPointerDown);
+        mount.removeEventListener("pointermove", onPointerMove);
+        mount.removeEventListener("pointerup", onPointerUp);
+        mount.removeEventListener("pointercancel", onPointerUp);
+        mount.removeEventListener("dblclick", onDoubleClick);
+        engineRef.current = null;
+        textures.forEach((t) => t.dispose());
+        geometry.dispose();
+        haloGeometry.dispose();
+        material.dispose();
+        haloMaterial.dispose();
+        renderer.dispose();
+        canvas.remove();
+        mount.removeAttribute("data-scene-ready");
+      };
+      if (cancelled) dispose();
     })();
 
     return () => {
       cancelled = true;
-      cancelAnimationFrame(raf);
-      observer.disconnect();
-      stage.removeEventListener("wheel", onWheel);
-      canvas.removeEventListener("pointerdown", onPointerDown);
-      canvas.removeEventListener("pointermove", onPointerMove);
-      canvas.removeEventListener("pointerup", onPointerUp);
-      canvas.removeEventListener("pointercancel", onPointerUp);
-      canvas.removeEventListener("dblclick", onDoubleClick);
-      engineRef.current = null;
+      dispose();
     };
   }, []);
-
-  const choosePhase = (next: Phase) => {
-    setPhase(next);
-    engineRef.current?.setPhase(next);
-  };
 
   return (
     <main
@@ -417,11 +390,11 @@ export function MoonExplorer() {
     >
       <Starfield />
 
-      <canvas
-        ref={canvasRef}
+      <div
+        ref={mountRef}
         role="img"
-        aria-label={phase === "full" ? "The full Moon" : "A thin crescent Moon"}
-        className={`absolute inset-0 h-full w-full cursor-grab touch-none transition-opacity duration-1000 active:cursor-grabbing ${ready ? "opacity-100" : "opacity-0"}`}
+        aria-label="The full Moon, a 3D globe you can turn"
+        className={`absolute inset-0 cursor-grab touch-none transition-opacity duration-1000 active:cursor-grabbing ${ready ? "opacity-100" : "opacity-0"}`}
       />
 
       <div
@@ -449,26 +422,8 @@ export function MoonExplorer() {
         <p
           className={`text-center text-[0.68rem] font-light tracking-[0.22em] text-muted-foreground uppercase transition-opacity duration-700 ${touched ? "opacity-0" : "opacity-100"}`}
         >
-          Scroll or pinch to zoom · Drag to explore
+          Scroll or pinch to zoom · Drag to turn the Moon
         </p>
-
-        <div
-          role="group"
-          aria-label="Moon phase"
-          className="pointer-events-auto flex rounded-full border border-border bg-glass p-1 backdrop-blur-md"
-        >
-          <PhaseButton active={phase === "full"} onClick={() => choosePhase("full")} label="Full Moon">
-            <circle cx="8" cy="8" r="6.5" fill="currentColor" />
-          </PhaseButton>
-          <PhaseButton
-            active={phase === "crescent"}
-            onClick={() => choosePhase("crescent")}
-            label="Crescent Moon"
-          >
-            <circle cx="8" cy="8" r="6.5" fill="currentColor" opacity="0.22" />
-            <path d="M8 1.5a6.5 6.5 0 0 1 0 13 9 9 0 0 0 0-13Z" fill="currentColor" />
-          </PhaseButton>
-        </div>
 
         <div className="pointer-events-auto flex items-center gap-3">
           <span className="min-w-24 rounded-full border border-border bg-glass px-4 py-2 text-center text-xs tracking-[0.18em] text-muted-foreground tabular-nums backdrop-blur-md">
@@ -486,35 +441,5 @@ export function MoonExplorer() {
         </div>
       </div>
     </main>
-  );
-}
-
-function PhaseButton({
-  active,
-  onClick,
-  label,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  label: string;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={`flex items-center gap-2 rounded-full px-4 py-2.5 text-xs tracking-[0.16em] uppercase transition-all duration-500 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden sm:px-6 sm:text-sm ${
-        active
-          ? "bg-primary text-primary-foreground shadow-moonlight"
-          : "text-muted-foreground hover:text-foreground"
-      }`}
-    >
-      <svg viewBox="0 0 16 16" className="size-4 shrink-0" aria-hidden="true">
-        {children}
-      </svg>
-      {label}
-    </button>
   );
 }
