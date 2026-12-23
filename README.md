@@ -5,7 +5,7 @@
 Explore the beauty of the Moon through an immersive interactive experience featuring realistic lunar textures, Moon phases, zoom and sparkling stars.
 
 ### ✨ Explore Live
-🌐 **[VISIT MY MOON WORLD](https://mine-moon.lovable.app)**
+🌐 **[VISIT MY MOON WORLD](https://mine-moon.lovable.app/)**
 
 ### Features
 - 🌕 Full Moon & Crescent Moon
