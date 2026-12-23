@@ -31,4 +31,5 @@ use the editor.
 
 ## Moon rendering
 - The Moon is a three.js globe (plain three, loaded with a dynamic import inside the effect in `src/components/MoonExplorer.tsx`), textured with NASA LRO equirectangular colour and normal maps stored as CDN assets in `src/assets/*.asset.json`; dragging rotates the globe, zoom is the orthographic camera's zoom. Why: the user asked for a 3D Moon, and one real texture stays sharp at high zoom.
+- The 2D full Moon view (`src/components/FullMoon2D.tsx`, chosen with `?view=2d`) draws a pre-baked near-side disc image on a 2D canvas and never rotates; only one of the two views is mounted at a time. Why: the user wants the Moon as the eye sees it from Earth, beside the 3D globe, not instead of it.
 - Before any change to the 3D scene, its rendering or its performance, read the `3d-game` skill when it is in your skill list. Why: flicker, freezes and lag in a three.js scene have causes that the obvious fix misses.

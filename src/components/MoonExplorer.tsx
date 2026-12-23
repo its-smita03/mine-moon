@@ -4,6 +4,7 @@ import { RotateCcw } from "lucide-react";
 import colorSmall from "@/assets/moon-globe-color-4096.webp.asset.json";
 import colorLarge from "@/assets/moon-globe-color-8192.webp.asset.json";
 import normalMap from "@/assets/moon-globe-normal-4096.webp.asset.json";
+import { FullMoon2D, type MoonEngine } from "@/components/FullMoon2D";
 import { Starfield } from "@/components/Starfield";
 
 const MIN_ZOOM = 0.6;
@@ -13,18 +14,34 @@ const IDLE_SPIN = 0.035; // radians per second, until the first touch
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-type Engine = { reset: () => void };
+export type MoonView = "3d" | "2d";
 
-export function MoonExplorer() {
+const VIEWS: { id: MoonView; label: string }[] = [
+  { id: "3d", label: "3D Moon" },
+  { id: "2d", label: "2D Full Moon" },
+];
+
+type Props = { view: MoonView; onViewChange: (view: MoonView) => void };
+
+export function MoonExplorer({ view, onViewChange }: Props) {
   const stageRef = useRef<HTMLElement>(null);
   const mountRef = useRef<HTMLDivElement>(null);
-  const engineRef = useRef<Engine | null>(null);
+  const engineRef = useRef<MoonEngine | null>(null);
   const [zoom, setZoom] = useState(1);
   const [moved, setMoved] = useState(false);
   const [ready, setReady] = useState(false);
   const [touched, setTouched] = useState(false);
 
+  const switchView = (next: MoonView) => {
+    if (next === view) return;
+    setZoom(1);
+    setMoved(false);
+    setReady(false);
+    onViewChange(next);
+  };
+
   useEffect(() => {
+    if (view !== "3d") return;
     const stage = stageRef.current;
     const mount = mountRef.current;
     if (!stage || !mount) return;
@@ -380,7 +397,7 @@ export function MoonExplorer() {
       cancelled = true;
       dispose();
     };
-  }, []);
+  }, [view]);
 
   return (
     <main
@@ -390,12 +407,28 @@ export function MoonExplorer() {
     >
       <Starfield />
 
-      <div
-        ref={mountRef}
-        role="img"
-        aria-label="The full Moon, a 3D globe you can turn"
-        className={`absolute inset-0 cursor-grab touch-none transition-opacity duration-1000 active:cursor-grabbing ${ready ? "opacity-100" : "opacity-0"}`}
-      />
+      {view === "3d" ? (
+        <div
+          key="3d"
+          ref={mountRef}
+          role="img"
+          aria-label="The full Moon, a 3D globe you can turn"
+          className={`absolute inset-0 cursor-grab touch-none transition-opacity duration-1000 active:cursor-grabbing ${ready ? "opacity-100" : "opacity-0"}`}
+        />
+      ) : (
+        <div
+          key="2d"
+          className={`absolute inset-0 transition-opacity duration-1000 ${ready ? "opacity-100" : "opacity-0"}`}
+        >
+          <FullMoon2D
+            engineRef={engineRef}
+            onZoom={setZoom}
+            onMoved={setMoved}
+            onReady={setReady}
+            onTouched={setTouched}
+          />
+        </div>
+      )}
 
       <div
         aria-hidden="true"
@@ -422,8 +455,32 @@ export function MoonExplorer() {
         <p
           className={`text-center text-[0.68rem] font-light tracking-[0.22em] text-muted-foreground uppercase transition-opacity duration-700 ${touched ? "opacity-0" : "opacity-100"}`}
         >
-          Scroll or pinch to zoom · Drag to turn the Moon
+          {view === "3d"
+            ? "Scroll or pinch to zoom · Drag to turn the Moon"
+            : "Scroll or pinch to zoom · Drag to look around"}
         </p>
+
+        <div
+          role="group"
+          aria-label="Moon view"
+          className="pointer-events-auto flex items-center gap-1 rounded-full border border-border bg-glass p-1 backdrop-blur-md"
+        >
+          {VIEWS.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              aria-pressed={view === v.id}
+              onClick={() => switchView(v.id)}
+              className={`rounded-full px-4 py-1.5 text-xs tracking-[0.18em] uppercase transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden ${
+                view === v.id
+                  ? "bg-primary text-primary-foreground shadow-moonlight"
+                  : "text-muted-foreground hover:bg-accent hover:text-foreground"
+              }`}
+            >
+              {v.label}
+            </button>
+          ))}
+        </div>
 
         <div className="pointer-events-auto flex items-center gap-3">
           <span className="min-w-24 rounded-full border border-border bg-glass px-4 py-2 text-center text-xs tracking-[0.18em] text-muted-foreground tabular-nums backdrop-blur-md">
