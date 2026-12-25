@@ -16,7 +16,7 @@ describe("App routing", () => {
     expect(matches.at(-1)?.routeId).not.toBe(rootRouteId);
   });
 
-  it("validates the view search parameter for 3D Moon, 2D Full Moon, and Earth", () => {
+  it("validates the view search parameter for 3D Moon, 2D Full Moon, Earth, and Explore", () => {
     const validate = IndexRoute.options.validateSearch;
     expect(validate).toBeDefined();
     if (typeof validate !== "function") return;
@@ -24,6 +24,7 @@ describe("App routing", () => {
     expect(validate({})).toEqual({});
     expect(validate({ view: "2d" })).toEqual({ view: "2d" });
     expect(validate({ view: "earth" })).toEqual({ view: "earth" });
+    expect(validate({ view: "explore" })).toEqual({ view: "explore" });
     expect(validate({ view: "invalid" })).toEqual({});
   });
 });

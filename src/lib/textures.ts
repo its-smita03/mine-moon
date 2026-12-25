@@ -20,6 +20,17 @@ export const TEXTURES = {
     clouds: "/textures/earth-clouds-1024.webp",
     night: "/textures/earth-night-2048.webp",
   },
+  planets: {
+    sun: "/textures/planets/sun-2048.webp",
+    mercury: "/textures/planets/mercury-2048.webp",
+    venus: "/textures/planets/venus-2048.webp",
+    mars: "/textures/planets/mars-2048.webp",
+    jupiter: "/textures/planets/jupiter-2048.webp",
+    saturn: "/textures/planets/saturn-2048.webp",
+    saturnRing: "/textures/planets/saturn-ring.webp",
+    uranus: "/textures/planets/uranus-2048.webp",
+    neptune: "/textures/planets/neptune-2048.webp",
+  },
 } as const;
 
 export function supportsHighResTextures(minMaxTextureSize = 0, currentMaxTextureSize = 8192) {

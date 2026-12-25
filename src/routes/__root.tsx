@@ -74,13 +74,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
-      { title: "MY MOON WORLD" },
+      { title: "My Moon World" },
       {
         name: "description",
         content: "Explore a realistic Moon and Earth-Moon orbit through a virtual telescope.",
       },
       { name: "author", content: "Smita Power" },
-      { property: "og:title", content: "MY MOON WORLD" },
+      { property: "og:title", content: "My Moon World" },
       {
         property: "og:description",
         content: "Explore a realistic Moon and Earth-Moon orbit through a virtual telescope.",
@@ -90,6 +90,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     ],
     links: [
       { rel: "stylesheet", href: appCss },
+      { rel: "icon", href: "/favicon.png", type: "image/png" },
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },

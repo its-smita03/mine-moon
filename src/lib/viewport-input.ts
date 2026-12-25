@@ -2,7 +2,7 @@ import type { RefObject } from "react";
 
 import type { SceneTelemetry, ViewPreset } from "@/lib/view-defaults";
 
-export type MoonView = "3d" | "2d" | "earth";
+export type MoonView = "3d" | "2d" | "earth" | "explore";
 
 export type MoonEngine = {
   reset: () => void;
