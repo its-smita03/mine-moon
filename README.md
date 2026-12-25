@@ -3,7 +3,7 @@
 > **Created by Smita Power**
 
 ### 🚀 Live Website
-**[🌐[ Explore MY MOON WORLD](https://mine-moon.onrender.com)](PASTE_YOUR_LIVE_WEBSITE_LINK_HERE)**
+**[🌐https://mine-moon.onrender.com](PASTE_YOUR_LIVE_WEBSITE_LINK_HERE)**
 
 **[📂 View Source Code on GitHub](https://github.com/its-smita03/mine-moon)**
 
