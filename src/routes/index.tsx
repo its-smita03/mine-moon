@@ -2,13 +2,19 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { MoonExplorer, type MoonView } from "@/components/MoonExplorer";
 
-const title = "MY MOON WORLD — Explore the Moon through a telescope";
+const title = "My Moon World";
 const description =
-  "Observe a realistic Moon under a starry night sky. Switch between a 3D globe and the 2D full Moon as seen from Earth, zoom into craters and drag to explore.";
+  "Observe a realistic Moon and Earth under a starry night sky. Switch between 3D Moon, 2D Full Moon, Earth & Moon, and a Cosmic Explore tour through the Solar System, Black Holes, and Cosmic Web.";
 
 export const Route = createFileRoute("/")({
-  validateSearch: (search: Record<string, unknown>): { view?: "2d" } =>
-    search["view"] === "2d" ? { view: "2d" } : {},
+  validateSearch: (search: Record<string, unknown>): { view?: "2d" | "earth" | "explore" } =>
+    search["view"] === "2d"
+      ? { view: "2d" }
+      : search["view"] === "earth"
+        ? { view: "earth" }
+        : search["view"] === "explore"
+          ? { view: "explore" }
+          : {},
   head: () => ({
     meta: [
       { title },
@@ -26,7 +32,7 @@ function Index() {
   const { view } = Route.useSearch();
   const navigate = Route.useNavigate();
   const changeView = (next: MoonView) => {
-    void navigate({ to: ".", search: next === "2d" ? { view: "2d" } : {}, replace: true });
+    void navigate({ to: ".", search: next === "3d" ? {} : { view: next }, replace: true });
   };
   return <MoonExplorer view={view ?? "3d"} onViewChange={changeView} />;
 }

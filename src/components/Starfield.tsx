@@ -86,8 +86,14 @@ export function Starfield() {
 
   useEffect(() => {
     const layers = [
-      ...FAINT_LAYERS.map((l, i) => ({ stars: makeStars(l.count, 101 + i * 37, false), bright: false })),
-      ...GLOW_LAYERS.map((l, i) => ({ stars: makeStars(l.count, 907 + i * 53, true), bright: true })),
+      ...FAINT_LAYERS.map((l, i) => ({
+        stars: makeStars(l.count, 101 + i * 37, false),
+        bright: false,
+      })),
+      ...GLOW_LAYERS.map((l, i) => ({
+        stars: makeStars(l.count, 907 + i * 53, true),
+        bright: true,
+      })),
     ];
     const draw = () => {
       layers.forEach((layer, i) => {
