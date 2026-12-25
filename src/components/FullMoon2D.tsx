@@ -1,31 +1,31 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef } from "react";
 
-import discSmall from "@/assets/full-moon-disc-1536.webp.asset.json";
-import discLarge from "@/assets/full-moon-disc-3072.webp.asset.json";
+import { TEXTURES, supportsHighResTextures } from "@/lib/textures";
+import {
+  formatVec3,
+  getSavedViewDefault,
+  type Moon2DPreset,
+  type ViewPreset,
+} from "@/lib/view-defaults";
+import { attachViewportInput, clamp, type ObservatorySceneProps } from "@/lib/viewport-input";
 
 const MIN_ZOOM = 0.6;
 const MAX_ZOOM = 12;
 const SMOOTH_MS = 70;
-const DISC_PAD = 1.012; // the image keeps a thin clear margin around the disc
+const DISC_PAD = 1.012; // keeps a thin clear margin around the disc
 const GLOW_SPREAD = 2.4; // glow radius, in Moon radii
-
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-
-export type MoonEngine = { reset: () => void };
-
-type Props = {
-  engineRef: RefObject<MoonEngine | null>;
-  onZoom: (zoom: number) => void;
-  onMoved: (moved: boolean) => void;
-  onReady: (ready: boolean) => void;
-  onTouched: (touched: boolean) => void;
-};
 
 /**
  * The full Moon as the eye sees it from Earth: a flat, still disc that never
  * turns. Zoom looks closer; dragging only slides the view once zoomed in.
  */
-export function FullMoon2D({ engineRef, onZoom, onMoved, onReady, onTouched }: Props) {
+export function FullMoon2D({
+  engineRef,
+  onZoom,
+  onMoved,
+  onReady,
+  onTouched,
+}: ObservatorySceneProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const glowRef = useRef<HTMLDivElement>(null);
@@ -41,26 +41,29 @@ export function FullMoon2D({ engineRef, onZoom, onMoved, onReady, onTouched }: P
     let cancelled = false;
     let image: HTMLImageElement | null = null;
 
+    const saved = getSavedViewDefault("2d");
+    let homeZoom = saved ? clamp(saved.zoom, MIN_ZOOM, MAX_ZOOM) : 1;
+    let homeOffset: [number, number] = saved ? [...saved.offsetRatio] : [0, 0];
+
     const s = {
       w: 0,
       h: 0,
       dpr: 1,
       baseR: 100,
-      zoom: 1,
-      tZoom: 1,
+      zoom: homeZoom,
+      tZoom: homeZoom,
       x: 0,
       y: 0,
       tx: 0,
       ty: 0,
+      initializedPan: false,
       dirty: true,
       last: 0,
-      shownZoom: 1,
+      shownZoom: -1,
       shownMoved: false,
       drawn: false,
     };
 
-    // The view can slide only as far as the zoom has pushed the disc past its
-    // resting size, so at 1× the Moon stays exactly in the middle of the sky.
     const clampPan = () => {
       const limit = Math.max(0, s.baseR * (s.tZoom - 1));
       const d = Math.hypot(s.tx, s.ty);
@@ -79,6 +82,13 @@ export function FullMoon2D({ engineRef, onZoom, onMoved, onReady, onTouched }: P
       canvas.width = Math.round(s.w * s.dpr);
       canvas.height = Math.round(s.h * s.dpr);
       s.baseR = Math.min(s.w * 0.4, s.h * 0.3, 380);
+      if (!s.initializedPan) {
+        s.initializedPan = true;
+        s.tx = homeOffset[0] * s.baseR;
+        s.ty = homeOffset[1] * s.baseR;
+        s.x = s.tx;
+        s.y = s.ty;
+      }
       const glowSize = s.baseR * 2 * GLOW_SPREAD;
       glow.style.width = `${glowSize}px`;
       glow.style.height = `${glowSize}px`;
@@ -95,12 +105,10 @@ export function FullMoon2D({ engineRef, onZoom, onMoved, onReady, onTouched }: P
       s.dirty = true;
     };
 
-    // px, py are measured from the centre of the stage
     const zoomAt = (px: number, py: number, nextZoom: number) => {
       const next = clamp(nextZoom, MIN_ZOOM, MAX_ZOOM);
       const k = next / s.tZoom;
       if (k === 1) return;
-      // Keep the spot under the pointer where it is
       s.tx = px - (px - s.tx) * k;
       s.ty = py - (py - s.ty) * k;
       s.tZoom = next;
@@ -117,7 +125,6 @@ export function FullMoon2D({ engineRef, onZoom, onMoved, onReady, onTouched }: P
       const size = half * 2;
       const left = s.w / 2 + s.x - half;
       const top = s.h / 2 + s.y - half;
-      // Draw only the part of the disc that is on screen
       const x0 = Math.max(0, left);
       const y0 = Math.max(0, top);
       const x1 = Math.min(s.w, left + size);
@@ -175,95 +182,29 @@ export function FullMoon2D({ engineRef, onZoom, onMoved, onReady, onTouched }: P
         s.shownZoom = shown;
         onZoom(shown);
       }
-      const isMoved = Math.abs(s.tZoom - 1) > 0.01 || Math.hypot(s.tx, s.ty) > 0.5;
+      const homePxX = homeOffset[0] * s.baseR;
+      const homePxY = homeOffset[1] * s.baseR;
+      const isMoved =
+        Math.abs(s.tZoom - homeZoom) > 0.01 || Math.hypot(s.tx - homePxX, s.ty - homePxY) > 0.5;
       if (isMoved !== s.shownMoved) {
         s.shownMoved = isMoved;
         onMoved(isMoved);
       }
     };
 
-    // --- Input ---------------------------------------------------------
-    const local = (clientX: number, clientY: number) => {
-      const rect = stage.getBoundingClientRect();
-      return {
-        x: clientX - rect.left - rect.width / 2,
-        y: clientY - rect.top - rect.height / 2,
-      };
-    };
+    const detachInput = attachViewportInput({
+      stage,
+      mount,
+      onInteract: () => onTouched(true),
+      onDrag: panBy,
+      onWheelZoom: (p, factor) => zoomAt(p.x, p.y, s.tZoom * factor),
+      onPinch: (mid, scale, panDx, panDy) => {
+        zoomAt(mid.x, mid.y, s.tZoom * scale);
+        panBy(panDx, panDy);
+      },
+      onDoubleClick: (p) => zoomAt(p.x, p.y, s.tZoom * 2),
+    });
 
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1);
-      const intensity = e.ctrlKey ? 0.01 : 0.0016;
-      const p = local(e.clientX, e.clientY);
-      onTouched(true);
-      zoomAt(p.x, p.y, s.tZoom * Math.exp(-dy * intensity));
-    };
-
-    const pointers = new Map<number, { x: number; y: number }>();
-    let pinchDist = 0;
-    let pinchMid = { x: 0, y: 0 };
-
-    const pinchState = () => {
-      const pts = [...pointers.values()];
-      const a = pts[0];
-      const b = pts[1];
-      if (!a || !b) return null;
-      return {
-        dist: Math.hypot(a.x - b.x, a.y - b.y),
-        mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
-      };
-    };
-
-    const onPointerDown = (e: PointerEvent) => {
-      mount.setPointerCapture(e.pointerId);
-      pointers.set(e.pointerId, local(e.clientX, e.clientY));
-      const pinch = pinchState();
-      if (pinch) {
-        pinchDist = pinch.dist;
-        pinchMid = pinch.mid;
-      }
-      onTouched(true);
-    };
-
-    const onPointerMove = (e: PointerEvent) => {
-      const prev = pointers.get(e.pointerId);
-      if (!prev) return;
-      const cur = local(e.clientX, e.clientY);
-      pointers.set(e.pointerId, cur);
-      if (pointers.size === 1) {
-        panBy(cur.x - prev.x, cur.y - prev.y);
-        return;
-      }
-      const pinch = pinchState();
-      if (!pinch || pinchDist <= 0) return;
-      zoomAt(pinch.mid.x, pinch.mid.y, s.tZoom * (pinch.dist / pinchDist));
-      panBy(pinch.mid.x - pinchMid.x, pinch.mid.y - pinchMid.y);
-      pinchDist = pinch.dist;
-      pinchMid = pinch.mid;
-    };
-
-    const onPointerUp = (e: PointerEvent) => {
-      pointers.delete(e.pointerId);
-      const pinch = pinchState();
-      if (pinch) {
-        pinchDist = pinch.dist;
-        pinchMid = pinch.mid;
-      }
-    };
-
-    const onDoubleClick = (e: MouseEvent) => {
-      const p = local(e.clientX, e.clientY);
-      onTouched(true);
-      zoomAt(p.x, p.y, s.tZoom * 2);
-    };
-
-    stage.addEventListener("wheel", onWheel, { passive: false });
-    mount.addEventListener("pointerdown", onPointerDown);
-    mount.addEventListener("pointermove", onPointerMove);
-    mount.addEventListener("pointerup", onPointerUp);
-    mount.addEventListener("pointercancel", onPointerUp);
-    mount.addEventListener("dblclick", onDoubleClick);
     const observer = new ResizeObserver(resize);
     observer.observe(stage);
 
@@ -272,14 +213,47 @@ export function FullMoon2D({ engineRef, onZoom, onMoved, onReady, onTouched }: P
 
     engineRef.current = {
       reset: () => {
-        s.tZoom = 1;
-        s.tx = 0;
-        s.ty = 0;
+        s.tZoom = homeZoom;
+        s.tx = homeOffset[0] * s.baseR;
+        s.ty = homeOffset[1] * s.baseR;
+        s.dirty = true;
+      },
+      getSnapshot: () => {
+        const r = s.baseR || 1;
+        const rx = Number((s.tx / r).toFixed(3));
+        const ry = Number((s.ty / r).toFixed(3));
+        const position: [number, number, number] = [rx, ry, 0];
+        const direction: [number, number, number] = [0, 0, -1];
+        const preset: Moon2DPreset = {
+          view: "2d",
+          zoom: Number(s.tZoom.toFixed(3)),
+          offsetRatio: [rx, ry],
+        };
+        return {
+          view: "2d",
+          zoom: Number(s.zoom.toFixed(2)),
+          position,
+          direction,
+          details: [
+            { label: "Pan Offset", value: `${s.tx.toFixed(0)}px, ${s.ty.toFixed(0)}px` },
+            { label: "Position (R)", value: formatVec3(position, 3) },
+            { label: "Direction", value: formatVec3(direction, 0) },
+          ],
+          preset,
+        };
+      },
+      applyDefault: (preset: ViewPreset | null) => {
+        if (preset && preset.view === "2d") {
+          homeZoom = clamp(preset.zoom, MIN_ZOOM, MAX_ZOOM);
+          homeOffset = [...preset.offsetRatio];
+        } else {
+          homeZoom = 1;
+          homeOffset = [0, 0];
+        }
         s.dirty = true;
       },
     };
 
-    // --- Surface image: quick first view, then a sharper one --------------
     const load = async (url: string) => {
       const img = new Image();
       img.decoding = "async";
@@ -287,19 +261,16 @@ export function FullMoon2D({ engineRef, onZoom, onMoved, onReady, onTouched }: P
       await img.decode();
       return img;
     };
-    const sharpCapable = !(
-      "deviceMemory" in navigator &&
-      typeof navigator.deviceMemory === "number" &&
-      navigator.deviceMemory < 4
-    );
+    const sharpCapable = supportsHighResTextures();
+
     (async () => {
       try {
-        const small = await load(discSmall.url);
+        const small = await load(TEXTURES.moonDisc.small);
         if (cancelled) return;
         image = small;
         s.dirty = true;
         if (!sharpCapable) return;
-        const large = await load(discLarge.url);
+        const large = await load(TEXTURES.moonDisc.large);
         if (cancelled) return;
         image = large;
         s.dirty = true;
@@ -312,12 +283,7 @@ export function FullMoon2D({ engineRef, onZoom, onMoved, onReady, onTouched }: P
       cancelled = true;
       cancelAnimationFrame(raf);
       observer.disconnect();
-      stage.removeEventListener("wheel", onWheel);
-      mount.removeEventListener("pointerdown", onPointerDown);
-      mount.removeEventListener("pointermove", onPointerMove);
-      mount.removeEventListener("pointerup", onPointerUp);
-      mount.removeEventListener("pointercancel", onPointerUp);
-      mount.removeEventListener("dblclick", onDoubleClick);
+      detachInput();
       mount.removeAttribute("data-scene-ready");
       engineRef.current = null;
       image = null;
